@@ -5,7 +5,7 @@ on:
     branches: [ "main" ]
 
 jobs:
-  test-and-build:
+  test-and-deploy:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -20,16 +20,18 @@ jobs:
         with:
           python-version: '3.10'
 
-      - name: Устанавливаем зависимости
-        run: pip install -r requirements.txt
+      - name: Устанавливаем зависимости бэкенда
+        run: pip install -r backend/requirements.txt
 
-      - name: Запускаем тесты
-        run: pytest test_app.py
+      - name: Запускаем тесты бэкенда
+        working-directory: ./backend
+        run: python -m pytest test_app.py
 
-      - name: Собираем образ
+      - name: Собираем образы (backend + frontend)
         run: |
           rm -f ~/.docker/config.json
-          docker build -t ghcr.io/${{ github.repository }}/guestbook:latest .
+          docker build -t ghcr.io/${{ github.repository }}/backend:latest ./backend
+          docker build -t ghcr.io/${{ github.repository }}/frontend:latest ./frontend
 
       - name: Логин в GHCR
         uses: docker/login-action@v3
@@ -38,8 +40,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Пушим образ
-        run: docker push ghcr.io/${{ github.repository }}/guestbook:latest
+      - name: Пушим образы
+        run: |
+          docker push ghcr.io/${{ github.repository }}/backend:latest
+          docker push ghcr.io/${{ github.repository }}/frontend:latest
 
       - name: Деплой на сервер по SSH
         uses: appleboy/ssh-action@v1.0.3
@@ -49,6 +53,9 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script_stop: true
           script: |
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             cd ~/guestbook
             docker compose pull
-            docker compose up -d
+            docker compose up -d --remove-orphans
+            docker logout ghcr.io
+            docker image prune -f
