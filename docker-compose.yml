@@ -103,8 +103,8 @@ services:
       - "127.0.0.1:3000:3000" 
     depends_on:
       - prometheus
-    mem_limit: 192m
-    memswap_limit: 384m
+    mem_limit: 320m
+    memswap_limit: 512m
 
 volumes:
   pg_data:
