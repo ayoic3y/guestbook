@@ -1,2 +1,3 @@
-FROM public.ecr.aws/docker/library/nginx:alpine
+FROM ghcr.io/nginx/nginx-unprivileged:alpine
 COPY index.html /usr/share/nginx/html/index.html
+EXPOSE 8080
