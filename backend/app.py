@@ -1,9 +1,11 @@
+from prometheus_flask_exporter import PrometheusMetrics
 from flask import Flask, request, jsonify
 import psycopg2
 import os
 
 app = Flask(__name__)
 
+metrics = PrometheusMetrics(app)
 
 def get_db():
     return psycopg2.connect(
