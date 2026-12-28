@@ -33,7 +33,7 @@ jobs:
           docker build -t ghcr.io/${{ github.repository }}/backend:latest ./backend
           docker build -t ghcr.io/${{ github.repository }}/frontend:latest ./frontend
 
-      - name: Логин в GHCR
+      - name: Логин в GHCR (нужен для push)
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -45,6 +45,15 @@ jobs:
           docker push ghcr.io/${{ github.repository }}/backend:latest
           docker push ghcr.io/${{ github.repository }}/frontend:latest
 
+      - name: Копируем конфиги на сервер (SCP)
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "docker-compose.yml,nginx/default.conf"
+          target: "/home/${{ secrets.SERVER_USER }}/guestbook"
+
       - name: Деплой на сервер по SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -53,9 +62,9 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script_stop: true
           script: |
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             cd ~/guestbook
             docker compose pull
             docker compose up -d --remove-orphans
-            docker logout ghcr.io
+            docker compose exec -T nginx nginx -t
+            docker compose exec -T nginx nginx -s reload
             docker image prune -f

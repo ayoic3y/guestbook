@@ -31,7 +31,7 @@ flowchart TD
 
     subgraph VPS["VPS — Docker Compose"]
         Nginx["Nginx Reverse Proxy<br/>nginx:alpine · 64 MB"]
-        Frontend["Frontend Static UI<br/>nginx:alpine · 64 MB"]
+        Frontend["Frontend Static UI<br/>nginx-unprivileged · non-root · 64 MB"]
         Backend["Backend REST API<br/>Flask · multi-stage · non-root · 128 MB"]
         DB[("PostgreSQL 15<br/>alpine · volume pg_data")]
 
@@ -40,7 +40,6 @@ flowchart TD
         Backend -->|"TCP :5432<br/>depends_on: healthy"| DB
     end
 ```
-
 ---
 
 ## 🧩 Сервисы и ресурсы
