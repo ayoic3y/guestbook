@@ -1,176 +1,114 @@
-<div align="center">
+# Guestbook — Production-Ready Web App & Observability Stack
 
-# 📖 DevOps Guestbook
-
-**Контейнеризованное веб-приложение с разделенными Frontend и REST API, multi-stage сборкой, non-root контейнерами, контролем ресурсов (cgroups) и автоматическим CI/CD на VPS**
-
-[![Python](https://img.shields.io/badge/Python-3.10-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Flask](https://img.shields.io/badge/Flask-REST%20API-000000?style=for-the-badge&logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Nginx](https://img.shields.io/badge/Nginx-Reverse%20Proxy-009639?style=for-the-badge&logo=nginx&logoColor=white)](https://nginx.org/)
-[![Docker](https://img.shields.io/badge/Docker-Multi--Stage-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
-[![GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/features/actions)
-
-</div>
-
-> [!TIP]
-> **🌐 Живое демо на VPS:** [**https://35.209.91.89**](https://35.209.91.89)
->
-> Зайдите на страницу и оставьте сообщение — оно отправится в REST API без перезагрузки страницы, сохранится в PostgreSQL и сразу станет видно всем посетителям сервера.
+Контейнеризированное веб-приложение гостевой книги (Flask + PostgreSQL + Nginx) с полным стеком наблюдаемости (Prometheus, Node Exporter, Grafana, Loki, Promtail), автоматическим CI/CD через GitHub Actions и жёсткой изоляцией прав (`non-root`) и ресурсов для работы на VPS с 1 ГБ RAM.
 
 ---
 
-## 🏗️ Архитектура
+## Архитектура
 
-Весь трафик проходит через единую точку входа (**Nginx** с TLS-терминацией). Браузер сначала загружает статический UI (`GET /`) из контейнера `frontend`, после чего JavaScript на стороне клиента отправляет запросы `fetch('/api/*')` снова через **Nginx** в контейнер `backend`. Контейнеры `frontend` и `backend` изолированы друг от друга, а за счет работы на одном origin не требуется настройка CORS.
+### Приложение
+* **Nginx (`nginx`)** — reverse proxy, терминирует HTTPS (Let's Encrypt) на продакшене и маршрутизирует `/` на `frontend`, а `/api/` на `backend`.
+* **Frontend (`frontend`)** — статический интерфейс на `ghcr.io/nginx/nginx-unprivileged:alpine`.
+* **Backend (`backend`)** — REST API на Python (Flask) с экспортом метрик через `prometheus-flask-exporter`. Собран через multi-stage `Dockerfile`.
+* **PostgreSQL (`db`)** — `postgres:15-alpine` с постоянным хранилищем (`pg_data`) и healthcheck.
 
-```mermaid
-flowchart TD
-    Client["🌐 Browser / Client<br/>(выполняет HTML + JS)"]
-    Client -->|"HTTP :80 → 301 Redirect"| Nginx
-    Client -->|"1. HTTPS :443 GET / (HTML/JS)"| Nginx
-    Client -->|"2. HTTPS :443 fetch /api/* (JSON)"| Nginx
-
-    subgraph VPS["VPS — Docker Compose"]
-        Nginx["Nginx Reverse Proxy<br/>nginx:alpine · 64 MB"]
-        Frontend["Frontend Static UI<br/>nginx-unprivileged · non-root :8080 · 64 MB"]
-        Backend["Backend REST API<br/>Flask · multi-stage · non-root · 128 MB"]
-        DB[("PostgreSQL 15<br/>alpine · 384 MB RAM / 512 MB swap · pg_data")]
-
-        Nginx -->|"/"| Frontend
-        Nginx -->|"/api/*"| Backend
-        Backend -->|"TCP :5432<br/>depends_on: healthy"| DB
-    end
-```
+### Наблюдаемость (Metrics & Logs)
+* **Prometheus (`prometheus`)** — собирает метрики хоста (`node-exporter:9100`) и приложения (`backend:5000/metrics`).
+* **Node Exporter (`node-exporter`)** — экспортирует метрики CPU, RAM, swap, диска и сети хоста (монтирует `/proc`, `/sys`, `/` строго в режиме `:ro`).
+* **Loki (`loki`)** — легковесное хранилище логов с включённым компактором и автоматическим удалением логов старше **48 часов** (`retention_enabled: true`, `retention_period: 48h`).
+* **Promtail (`promtail`)** — агент сбора логов, настроенный через фильтрацию Docker labels на чтение `stdout`/`stderr` **только контейнера `backend`**.
+* **Grafana (`grafana`)** — визуализация метрик (дашборд `Node Exporter Full` ID `1860` + кастомный дашборд Flask API) и поиск по логам через LogQL в разделе **Explore**.
 
 ---
 
-## 🧩 Сервисы и лимиты ресурсов (cgroups)
+## Безопасность и Non-Root
 
-Стек рассчитан на стабильную работу на VPS с **1 GB RAM**: для всех контейнеров заданы cgroup-ограничения памяти и политика автоперезапуска.
+Все 9 контейнеров стека работают без постоянных прав `root` в рабочих процессах:
 
-| Сервис | Образ | Назначение | Лимит RAM / Swap | Политика рестарта |
-| :--- | :--- | :--- | :---: | :---: |
-| **`nginx`** | `nginx:alpine` | TLS-терминация (Let's Encrypt), редирект `80 → 443`, роутинг `/` и `/api/` | `64 MB` / `0 MB` | `unless-stopped` |
-| **`frontend`** | `ghcr.io/ayoic3y/guestbook/frontend:latest` | Отдача статического UI (`nginx-unprivileged`, порт `8080`, `non-root`) | `64 MB` / `0 MB` | `unless-stopped` |
-| **`backend`** | `ghcr.io/ayoic3y/guestbook/backend:latest` | JSON REST API на Flask (multi-stage, `non-root`) | `128 MB` / `0 MB` | `unless-stopped` |
-| **`db`** | `postgres:15-alpine` | Хранение записей в томе `pg_data`, healthcheck + тюнинг памяти | `384 MB` / `128 MB`* | `unless-stopped` |
+| Сервис | Образ / сборка | Пользователь в контейнере | Примечания по безопасности |
+| :--- | :--- | :--- | :--- |
+| **`nginx`** | `ghcr.io/nginx/nginx-unprivileged:alpine` | `nginx` (`UID 101`) | Слушает `8080`/`8443` внутри контейнера; доступ к TLS-ключам выдан точечно через ACL для UID `101`. |
+| **`frontend`** | `ghcr.io/nginx/nginx-unprivileged:alpine` | `nginx` (`UID 101`) | Отдаёт только статику на внутреннем порту `8080`. |
+| **`backend`** | Multi-stage `Dockerfile` | `non-root` пользователь | Минимальный финальный образ без сборочных инструментов. |
+| **`db`** | `postgres:15-alpine` | `postgres` (`non-root`) | Официальный entrypoint сбрасывает права на `postgres` сразу после инициализации тома. |
+| **`prometheus`** | `prom/prometheus` | `nobody` (`UID 65534`) | Привязан только к `127.0.0.1` на хосте. |
+| **`node-exporter`** | `prom/node-exporter` | `nobody` (`UID 65534`) | Монтирование файловых систем хоста только `:ro`, без проброса портов наружу. |
+| **`grafana`** | `grafana/grafana` | `grafana` (`UID 472`) | Привязана только к `127.0.0.1`, доступ через SSH-туннель. |
+| **`loki`** | `grafana/loki:3.2.0` | `loki` (`UID 10001`) | Порты на хост не проброшены; доступна только Grafana внутри Docker-сети (`http://loki:3100`). |
+| **`promtail`** | `grafana/promtail:3.2.0` | `nobody` (`UID 65534`) + `DOCKER_GID` | `cap_drop: [ALL]`, `no-new-privileges:true`. *Примечание: монтирование `/var/run/docker.sock:ro` даёт доступ к Docker API; в enterprise-среде закрывается через `docker-socket-proxy`.* |
 
-*\*В `docker-compose.yml` задано `mem_limit: 384m` и `memswap_limit: 512m` (сумма RAM + Swap), чтобы при разовом пике нагрузки база не получила мгновенный `SIGKILL`.*
-
----
-
-## ✨ Ключевые особенности и DevOps-практики
-
-### 🐳 Оптимизация и безопасность контейнеров
-* **Multi-stage сборка (`backend/Dockerfile`):** зависимости Python собираются на этапе `builder` (`--prefix=/install`), а в финальный образ `python:3.10-alpine` попадают только готовые пакеты и `app.py` — без компиляторов и кэша сборки.
-* **Полный `non-root` для приложения:** `backend` работает под непривилегированным пользователем `appuser`, а `frontend` собран на официальном `ghcr.io/nginx/nginx-unprivileged:alpine` (UID `101`, порт `8080`), где даже master-процесс Nginx запускается не от `root`.
-* **Независимость от лимитов Docker Hub:** базовые образы берутся из зеркал `public.ecr.aws` и `ghcr.io`.
-
-### ⚙️ Надежность инфраструктуры
-* **Двухуровневый контроль памяти БД:** на уровне самого PostgreSQL заданы параметры `shared_buffers=64MB`, `max_connections=30`, `work_mem=4MB`, а сверху стоит cgroup-предохранитель (`mem_limit: 384m`, `memswap_limit: 512m`), защищающий ОС и SSH от OOM.
-* **Healthcheck базы данных:** `backend` стартует только после прохождения проверки `pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}` (`condition: service_healthy`).
-* **Zero-downtime перезагрузка Nginx:** директория `./nginx` монтируется в `/etc/nginx/conf.d` целиком; при деплое выполняется `nginx -t` и мягкий `nginx -s reload` без обрыва соединений.
-* **Изоляция секретов:** реальные креды хранятся только в `.env` на сервере (добавлен в `.gitignore`), в репозитории лежит шаблон `.env.example`.
-
-### 🛡️ Безопасность приложения
-* **Защита от XSS:** пользовательский ввод на фронтенде рендерится исключительно через `textContent` (без `innerHTML`).
-* **Защита от SQL-инъекций:** все SQL-запросы в `psycopg2` параметризованы.
-* **Валидация входных данных:** пустые сообщения отклоняются бэкендом со статусом `400 Bad Request`.
+### Сетевая модель и управление ресурсами (Production)
+* **Минимальная поверхность атаки:** наружу открыты только порты `22` (SSH по ключам), `80` и `443`. Внутренние сервисы (`Grafana`, `Prometheus`) доступны строго через SSH local port forwarding (`ssh -L 3000:127.0.0.1:3000 ...`), а `Loki`, `Promtail`, `Node Exporter`, `db` и `backend` вообще не имеют проброса портов на хост.
+* **Защита от OOM хоста:** для всех контейнеров заданы жёсткие лимиты cgroups (`mem_limit` и `memswap_limit`), подобранные под VPS с 1 ГБ RAM.
 
 ---
 
-## 🔌 REST API
+## Локальный запуск (с полным мониторингом)
 
-| Метод | Эндпоинт | Описание | Коды ответа |
-| :---: | :--- | :--- | :---: |
-| `GET` | `/api/messages` | Получить список всех сообщений (сначала новые) | `200 OK` |
-| `POST` | `/api/messages` | Добавить новую запись (`{"name": "...", "message": "..."}`) | `201 Created`, `400 Bad Request` |
-| `GET` | `/api/health` | Проверка доступности бэкенда | `200 OK` |
-
+### 1. Клонирование и настройка `.env`
 ```bash
-curl -s [https://35.209.91.89/api/health](https://35.209.91.89/api/health)
-# {"status":"OK"}
+git clone https://github.com/ayoic3y/guestbook.git
+cd guestbook
+cp .env.example .env
 ```
 
----
-
-## 🚀 CI/CD пайплайн (GitHub Actions)
-
-Каждый `git push` в ветку `main` автоматически запускает цепочку:
-
-1. **Fail-Fast тесты (`pytest`):** до сборки образов проверяются `/api/health` и валидация пустых запросов.
-2. **Сборка двух образов:** подготовка `backend:latest` (multi-stage) и `frontend:latest`.
-3. **Публикация в GHCR:** авторизация через `GITHUB_TOKEN` и пуш публичных образов в `ghcr.io/ayoic3y/guestbook/*`.
-4. **Доставка конфигов (Push-based IaC):** копирование актуальных `docker-compose.yml` и `nginx/default.conf` на VPS по `SCP`.
-5. **Автодеплой по SSH (`script_stop: true`):** `docker compose pull` (без логина — пакеты публичные) → `docker compose up -d --remove-orphans` → `docker compose exec -T nginx nginx -t && nginx -s reload` → очистка неиспользуемых образов (`docker image prune -f`).
-
----
-
-## 💻 Локальный запуск
-
-Продакшен-файл `docker-compose.yml` настроен под HTTPS-сертификаты Let's Encrypt на VPS. Для запуска на локальной машине без SSL используется `docker-compose.local.yml` (собирает образы из локального кода и поднимает Nginx по HTTP).
-
-### Требования
-* Docker и Docker Compose v2
-
-### Шаги запуска
-
-1. **Клонируйте репозиторий:**
-   ```bash
-   git clone [https://github.com/ayoic3y/guestbook.git](https://github.com/ayoic3y/guestbook.git)
-   cd guestbook
-   ```
-
-2. **Создайте файл `.env` из шаблона:**
-   ```bash
-   cp .env.example .env
-   ```
-   *(При желании замените пароль `POSTGRES_PASSWORD` внутри `.env`.)*
-
-3. **Соберите и запустите стек:**
-   ```bash
-   docker compose -f docker-compose.local.yml up -d --build
-   ```
-
-4. **Откройте приложение в браузере:**
-   * Веб-интерфейс: **http://localhost:8080**
-   * Проверка API: `curl http://localhost:8080/api/health`
-
-5. **Остановка и очистка:**
-   ```bash
-   docker compose -f docker-compose.local.yml down        # остановить контейнеры (данные БД сохранятся)
-   docker compose -f docker-compose.local.yml down -v     # остановить и удалить том БД
-   ```
-
-### Запуск unit-тестов локально
-
+Узнай GID группы `docker` на своей машине и впиши его в `.env` (переменная `DOCKER_GID`), чтобы `non-root` Promtail смог читать логи контейнера `backend`:
 ```bash
-cd backend
-pip install -r requirements.txt
-python -m pytest test_app.py
+stat -c '%g' /var/run/docker.sock
 ```
+
+### 2. Сборка и запуск всех 9 сервисов
+```bash
+docker compose -f docker-compose.local.yml up -d --build
+```
+
+Проверка статусов:
+```bash
+docker compose -f docker-compose.local.yml ps
+```
+
+### 3. Локальные адреса
+* **Приложение (Guestbook):** `http://localhost:8080`
+* **Grafana:** `http://localhost:3000` (логин/пароль из `.env`, по умолчанию `admin` / `admin`)
+* **Prometheus:** `http://localhost:9090` (проверка целей в **Status → Targets**)
 
 ---
 
-## 📂 Структура проекта
+## Настройка Grafana (метрики и логи)
 
-```text
-guestbook/
-├── .github/
-│   └── workflows/               # CI/CD: pytest → build → GHCR → SCP → SSH deploy
-├── backend/
-│   ├── app.py                   # Flask REST API + PostgreSQL
-│   ├── test_app.py              # Автотесты pytest
-│   ├── requirements.txt         # Зависимости Python
-│   └── Dockerfile               # Multi-stage сборка + non-root user (appuser)
-├── frontend/
-│   ├── index.html               # UI + Fetch API
-│   └── Dockerfile               # nginx-unprivileged:alpine (non-root, порт 8080)
-├── nginx/
-│   ├── default.conf             # Продакшен-конфиг (HTTPS, Let's Encrypt, роутинг)
-│   └── local.conf               # Локальный конфиг (HTTP без SSL)
-├── .env.example                 # Шаблон переменных окружения
-├── docker-compose.yml           # Продакшен-стек для VPS (4 контейнера, cgroups, HTTPS)
-└── docker-compose.local.yml     # Стек для локального запуска и разработки (HTTP :8080)
-```
+### Подключение источников данных (Connections → Data sources)
+1. **Prometheus:** URL `http://prometheus:9090` → **Save & test**.
+2. **Loki:** URL `http://loki:3100` → **Save & test**.
+
+### Дашборды и полезные запросы
+* **Метрики хоста:** импорт официального шаблона **Node Exporter Full** (ID `1860`).
+* **Flask API — RPS по статус-кодам (PromQL):**
+  ```promql
+  sum by (status) (rate(flask_http_request_total[2m]))
+  ```
+* **Flask API — среднее время ответа, сек (PromQL):**
+  ```promql
+  rate(flask_http_request_duration_seconds_sum[5m]) / rate(flask_http_request_duration_seconds_count[5m])
+  ```
+* **Логи бэкенда в Explore → Loki (LogQL):**
+  ```logql
+  {service="backend"}
+  ```
+  Фильтрация только `POST`-запросов или ошибок `400`/`500`:
+  ```logql
+  {service="backend"} |= "POST"
+  {service="backend"} |~ " (400|500) "
+  ```
+
+---
+
+## CI/CD и Production
+
+При пуше в ветку `main` пайплайн GitHub Actions (`.github/workflows/cicd.yml`):
+1. Собирает образы `backend` (multi-stage) и `frontend` и публикует их в **GHCR** (`ghcr.io`).
+2. Доставляет обновлённые `docker-compose.yml`, `nginx/default.conf` и конфиги из `monitoring/` на VPS.
+3. Подтягивает свежие образы и перезапускает стек командой `docker compose up -d`.
+
+Доступ к Grafana и Prometheus на продакшене без открытия портов в интернет:
+```bash
+ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 <vps-alias>

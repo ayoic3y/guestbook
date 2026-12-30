@@ -43,11 +43,11 @@ services:
     memswap_limit: 512m
 
   nginx:
-    image: nginx:alpine
+    image: ghcr.io/nginx/nginx-unprivileged:alpine
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - "80:8080"
+      - "443:8443"
     volumes:
       - ./nginx:/etc/nginx/conf.d
       - /etc/letsencrypt:/etc/letsencrypt
@@ -120,6 +120,13 @@ services:
   promtail:
     image: grafana/promtail:3.2.0
     restart: unless-stopped
+    user: "65534:65534"       
+    group_add:
+      - "${DOCKER_GID}"       
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: -config.file=/etc/promtail/config.yml
     volumes:
       - ./monitoring/promtail-config.yml:/etc/promtail/config.yml:ro
