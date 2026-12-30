@@ -3,11 +3,6 @@ global:
   evaluation_interval: 30s
 
 scrape_configs:
-  # 1. Метрики самого Prometheus
-  - job_name: 'prometheus'
-    static_configs:
-      - targets: ['localhost:9090']
-
   # 2. Метрики железа VPS (CPU, RAM, диск, сеть)
   - job_name: 'vps-host'
     static_configs:
