@@ -1,5 +1,7 @@
 # Guestbook — Production-Ready Web App & Observability Stack
 
+**Live Demo:** https://35.209.91.89
+
 Контейнеризированное веб-приложение гостевой книги (Flask + PostgreSQL + Nginx) с полным стеком наблюдаемости (Prometheus, Node Exporter, Grafana, Loki, Promtail), автоматическим CI/CD через GitHub Actions и жёсткой изоляцией прав (`non-root`) и ресурсов для работы на VPS с 1 ГБ RAM.
 
 ---
