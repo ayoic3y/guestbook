@@ -6,6 +6,31 @@
 
 ## Архитектура
 
+```mermaid
+flowchart TB
+    Internet((Internet)) -->|HTTPS 443 / HTTP 80| Nginx["Nginx Proxy<br/>(non-root, :8080/:8443)"]
+    Admin((Admin)) -->|SSH Tunnel<br/>127.0.0.1:3000 / :9090| Grafana["Grafana<br/>(:3000)"]
+
+    subgraph DockerNetwork ["Internal Docker Network"]
+        subgraph AppStack ["Application Stack"]
+            Nginx -->|"/"| Frontend["Frontend<br/>(nginx-unprivileged, :8080)"]
+            Nginx -->|"/api/"| Backend["Backend<br/>(Flask, multi-stage, :5000)"]
+            Backend -->|SQL| DB[("PostgreSQL 15<br/>(:5432)")]
+        end
+
+        subgraph Observability ["Observability Stack (Isolated)"]
+            Prometheus["Prometheus<br/>(:9090)"] -->|scrape /metrics| Backend
+            Prometheus -->|scrape :9100| NodeExporter["Node Exporter<br/>(:9100)"]
+            Promtail["Promtail<br/>(non-root + DOCKER_GID)"] -->|push backend logs| Loki["Loki<br/>(:3100, 48h retention)"]
+            Grafana -->|PromQL| Prometheus
+            Grafana -->|LogQL| Loki
+        end
+    end
+
+    HostFS["Host OS<br/>(/proc, /sys, / :ro)"] -.-> NodeExporter
+    DockerSock["/var/run/docker.sock :ro"] -.->|only backend container| Promtail
+```
+
 ### Приложение
 * **Nginx (`nginx`)** — reverse proxy, терминирует HTTPS (Let's Encrypt) на продакшене и маршрутизирует `/` на `frontend`, а `/api/` на `backend`.
 * **Frontend (`frontend`)** — статический интерфейс на `ghcr.io/nginx/nginx-unprivileged:alpine`.
@@ -47,7 +72,7 @@
 
 ### 1. Клонирование и настройка `.env`
 ```bash
-git clone https://github.com/ayoic3y/guestbook.git
+git clone [https://github.com/ayoic3y/guestbook.git](https://github.com/ayoic3y/guestbook.git)
 cd guestbook
 cp .env.example .env
 ```
@@ -112,3 +137,4 @@ docker compose -f docker-compose.local.yml ps
 Доступ к Grafana и Prometheus на продакшене без открытия портов в интернет:
 ```bash
 ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 <vps-alias>
+```
