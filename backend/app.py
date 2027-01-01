@@ -1,11 +1,13 @@
-from prometheus_flask_exporter import PrometheusMetrics
-from flask import Flask, request, jsonify
+from prometheus_fastapi_instrumentator import Instrumentator
+from fastapi import FastAPI, Body
+from fastapi.responses import JSONResponse
 import psycopg2
 import os
 
-app = Flask(__name__)
+app = FastAPI()
 
-metrics = PrometheusMetrics(app)
+Instrumentator().instrument(app).expose(app)
+
 
 def get_db():
     return psycopg2.connect(
@@ -26,7 +28,7 @@ def ensure_table(cur):
     """)
 
 
-@app.route('/api/messages', methods=['GET'])
+@app.get('/api/messages')
 def get_messages():
     conn = get_db()
     try:
@@ -34,20 +36,18 @@ def get_messages():
             ensure_table(cur)
             cur.execute("SELECT id, name, message FROM guestbook ORDER BY id DESC;")
             rows = cur.fetchall()
-        data = [{"id": r[0], "name": r[1], "message": r[2]} for r in rows]
-        return jsonify(data), 200
+        return [{"id": r[0], "name": r[1], "message": r[2]} for r in rows]
     finally:
         conn.close()
 
 
-@app.route('/api/messages', methods=['POST'])
-def create_message():
-    payload = request.get_json(silent=True) or {}
+@app.post('/api/messages', status_code=201)
+def create_message(payload: dict = Body(default_factory=dict)):
     name = str(payload.get('name', '')).strip()
     message = str(payload.get('message', '')).strip()
 
     if not name or not message:
-        return jsonify({"error": "Имя и сообщение обязательны"}), 400
+        return JSONResponse({"error": "Имя и сообщение обязательны"}, status_code=400)
 
     conn = get_db()
     try:
@@ -59,16 +59,12 @@ def create_message():
             )
             new_id = cur.fetchone()[0]
         conn.commit()
-        return jsonify({"id": new_id, "name": name[:50], "message": message}), 201
+        return {"id": new_id, "name": name[:50], "message": message}
     finally:
         conn.close()
 
 
-@app.route('/api/health', methods=['GET'])
-@app.route('/health', methods=['GET'])
+@app.get('/api/health')
+@app.get('/health')
 def health():
-    return jsonify({"status": "OK"}), 200
-
-
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000)
+    return {"status": "OK"}

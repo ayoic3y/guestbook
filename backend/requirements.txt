@@ -1,4 +1,0 @@
-flask
-psycopg2-binary
-pytest
-prometheus-flask-exporter

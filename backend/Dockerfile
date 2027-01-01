@@ -2,8 +2,8 @@
 FROM public.ecr.aws/docker/library/python:3.10-alpine AS builder
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+COPY req.txt .
+RUN pip install --no-cache-dir --prefix=/install -r req.txt
 
 # Stage 2: чистый финальный образ
 FROM public.ecr.aws/docker/library/python:3.10-alpine
@@ -20,4 +20,4 @@ COPY app.py .
 USER appuser
 EXPOSE 5000
 
-CMD ["python", "app.py"]
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "5000"]
