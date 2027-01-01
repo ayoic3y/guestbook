@@ -17,7 +17,7 @@ jobs:
           python-version: '3.10'
 
       - name: Устанавливаем зависимости бэкенда
-        run: pip install -r backend/requirements.txt
+        run: pip install -r backend/req.txt
 
       - name: Запускаем тесты бэкенда
         working-directory: ./backend

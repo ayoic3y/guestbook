@@ -18,22 +18,11 @@ def get_db():
     )
 
 
-def ensure_table(cur):
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS guestbook (
-            id SERIAL PRIMARY KEY,
-            name VARCHAR(50),
-            message TEXT
-        );
-    """)
-
-
 @app.get('/api/messages')
 def get_messages():
     conn = get_db()
     try:
         with conn.cursor() as cur:
-            ensure_table(cur)
             cur.execute("SELECT id, name, message FROM guestbook ORDER BY id DESC;")
             rows = cur.fetchall()
         return [{"id": r[0], "name": r[1], "message": r[2]} for r in rows]
@@ -52,7 +41,6 @@ def create_message(payload: dict = Body(default_factory=dict)):
     conn = get_db()
     try:
         with conn.cursor() as cur:
-            ensure_table(cur)
             cur.execute(
                 "INSERT INTO guestbook (name, message) VALUES (%s, %s) RETURNING id;",
                 (name[:50], message)

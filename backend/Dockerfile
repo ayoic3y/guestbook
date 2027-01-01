@@ -15,9 +15,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN adduser -D appuser
 
 COPY --from=builder /install /usr/local
-COPY app.py .
+COPY app.py migrate.py ./
+COPY migrations ./migrations
 
 USER appuser
 EXPOSE 5000
 
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "5000"]
+CMD ["sh", "-c", "python migrate.py && uvicorn app:app --host 0.0.0.0 --port 5000"]
