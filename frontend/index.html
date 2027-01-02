@@ -103,7 +103,15 @@
             border-radius: 12px;
             padding: 16px 18px;
         }
-        .author { font-weight: 600; color: #38bdf8; margin-bottom: 6px; font-size: 0.95rem; }
+        .message-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 12px;
+            margin-bottom: 6px;
+        }
+        .author { font-weight: 600; color: #38bdf8; font-size: 0.95rem; }
+        .time { font-size: 0.8rem; color: #64748b; white-space: nowrap; }
         .text { color: #e2e8f0; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
         .empty {
             text-align: center;
@@ -162,19 +170,36 @@
                 return;
             }
 
-            items.forEach(({ name, message }) => {
+            items.forEach(({ name, message, created_at }) => {
                 const item = document.createElement('div');
                 item.className = 'message-item';
+
+                const meta = document.createElement('div');
+                meta.className = 'message-meta';
 
                 const author = document.createElement('div');
                 author.className = 'author';
                 author.textContent = name;
+                meta.appendChild(author);
+
+                if (created_at) {
+                    const time = document.createElement('div');
+                    time.className = 'time';
+                    time.textContent = new Date(created_at).toLocaleString('ru-RU', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                    });
+                    meta.appendChild(time);
+                }
 
                 const text = document.createElement('div');
                 text.className = 'text';
                 text.textContent = message;
 
-                item.appendChild(author);
+                item.appendChild(meta);
                 item.appendChild(text);
                 messagesEl.appendChild(item);
             });

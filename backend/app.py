@@ -6,7 +6,7 @@ import os
 
 app = FastAPI()
 
-Instrumentator().instrument(app).expose(app)
+Instrumentator(excluded_handlers=["/metrics"]).instrument(app).expose(app)
 
 
 def get_db():
@@ -23,9 +23,9 @@ def get_messages():
     conn = get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, name, message FROM guestbook ORDER BY id DESC;")
+            cur.execute("SELECT id, name, message, created_at FROM guestbook ORDER BY id DESC;")
             rows = cur.fetchall()
-        return [{"id": r[0], "name": r[1], "message": r[2]} for r in rows]
+        return [{"id": r[0], "name": r[1], "message": r[2], "created_at": r[3]} for r in rows]
     finally:
         conn.close()
 
@@ -42,12 +42,12 @@ def create_message(payload: dict = Body(default_factory=dict)):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO guestbook (name, message) VALUES (%s, %s) RETURNING id;",
+                "INSERT INTO guestbook (name, message) VALUES (%s, %s) RETURNING id, created_at;",
                 (name[:50], message)
             )
-            new_id = cur.fetchone()[0]
+            new_id, created_at = cur.fetchone()
         conn.commit()
-        return {"id": new_id, "name": name[:50], "message": message}
+        return {"id": new_id, "name": name[:50], "message": message, "created_at": created_at}
     finally:
         conn.close()
 
